@@ -2,7 +2,8 @@ try { require('dotenv').config(); } catch (e) {}
 const express = require('express');
 const crypto = require('crypto');
 const https = require('https');
-const fetch = require('node-fetch');
+let fetch; try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
+
 const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
 
