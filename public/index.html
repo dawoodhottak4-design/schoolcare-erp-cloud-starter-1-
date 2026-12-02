@@ -11,6 +11,7 @@ header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:cen
 h1{font-size:24px;display:flex;align-items:center;gap:8px}
 .badge{font-size:12px;background:#2563eb;padding:3px 8px;border-radius:6px}
 .sub{font-size:12px;color:#94a3b8;margin-top:4px}
+.hdr-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .pill{font-size:12px;padding:8px 14px;border-radius:999px;background:#334155}
 .pill.ok{background:#064e3b;color:#a7f3d0}
 .pill.warn{background:#78350f;color:#fde68a}
@@ -19,6 +20,7 @@ nav{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
 .tab{border:0;border-radius:8px;padding:10px 16px;font-size:14px;cursor:pointer;background:#334155;color:#f8fafc;font-weight:600}
 .tab.active{background:#047857;color:#fff}
 .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:20px}
+.login-box{max-width:420px;margin:40px auto}
 .hidden{display:none}
 h2{font-size:20px;color:#34d399;margin-bottom:4px}
 .desc{font-size:14px;color:#94a3b8;margin-bottom:20px}
@@ -30,7 +32,7 @@ input,select{width:100%;padding:12px;border-radius:8px;border:1px solid #475569;
 .chk input{width:auto;margin-top:4px}
 .btn{border:0;border-radius:8px;padding:12px 20px;font-size:14px;font-weight:600;cursor:pointer;background:#059669;color:#fff}
 .btn:hover{background:#10b981}
-.btn-sec{background:#334155;padding:8px 14px}
+.btn-sec{background:#334155;padding:8px 14px;font-size:12px}
 .btn-del{background:#be123c;padding:6px 10px;font-size:12px}
 .btn-del:hover{background:#e11d48}
 .msg{margin-top:14px;font-size:14px}
@@ -48,9 +50,23 @@ footer{max-width:1100px;margin:28px auto 0;font-size:12px;color:#64748b}
 <header>
 <div><h1>🎓 SchoolCare ERP <span class="badge">Cloud Edition</span></h1>
 <div class="sub">CSL Meta Robotics Campus · Supabase + WhatsApp Cloud API</div></div>
+<div class="hdr-right">
 <div id="connection" class="pill">Checking server…</div>
+<button id="logoutBtn" type="button" class="btn btn-sec hidden" onclick="logout()">Lock / Logout</button>
+</div>
 </header>
-<main>
+
+<section id="loginGate" class="card login-box">
+<h2>🔒 Campus Staff Login</h2>
+<p class="desc">Enter the SchoolCare ERP administrator password to access student records and WhatsApp attendance alerts.</p>
+<form id="loginForm" class="grid">
+<div class="full"><label class="lbl">ADMIN PASSWORD *</label><input id="adminPass" type="password" required placeholder="Enter ERP password"></div>
+<div class="full"><button class="btn" style="width:100%" type="submit">Unlock SchoolCare ERP</button></div>
+</form>
+<div id="loginMsg" class="msg"></div>
+</section>
+
+<main id="erpApp" class="hidden">
 <nav>
 <button type="button" class="tab active" onclick="showTab('students', this)">Students & Parents</button>
 <button type="button" class="tab" onclick="showTab('attendance', this)">Mark Attendance</button>
@@ -92,11 +108,14 @@ footer{max-width:1100px;margin:28px auto 0;font-size:12px;color:#64748b}
 <div id="globalMsg" class="msg"></div>
 </main>
 </div>
-<footer>SchoolCare Cloud Edition · Keep server secrets out of this HTML file. WhatsApp delivery requires Meta Cloud API setup and an approved template.</footer>
+<footer>SchoolCare Cloud Edition · Protected Campus Portal · CSL Meta Robotics School</footer>
 <script>
 function $(id) { return document.getElementById(id); }
 var today = new Date();
 $('attendanceDate').value = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function getToken() { return sessionStorage.getItem('csl_erp_token') || ''; }
+function setToken(t) { if (t) sessionStorage.setItem('csl_erp_token', t); else sessionStorage.removeItem('csl_erp_token'); }
 
 function msg(id, text, ok) {
   var e = $(id);
@@ -107,16 +126,49 @@ function msg(id, text, ok) {
 function api(path, options) {
   options = options || {};
   var sep = path.indexOf('?') > -1 ? '&' : '?';
+  var headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+  if (getToken()) headers['X-Admin-Token'] = getToken();
   return fetch('/api' + path + sep + '_t=' + Date.now(), Object.assign({
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' }
-  }, options)).then(function(r) {
+    cache: 'no-store'
+  }, options, { headers: headers })).then(function(r) {
     return r.json().catch(function() { return {}; }).then(function(d) {
+      if (r.status === 401 && path !== '/login') { logout(); }
       if (!r.ok) throw new Error(d.error || 'Request failed');
       return d;
     });
   });
 }
+
+function unlockUI() {
+  $('loginGate').classList.add('hidden');
+  $('erpApp').classList.remove('hidden');
+  $('logoutBtn').classList.remove('hidden');
+  loadStudents();
+  loadRecords();
+}
+
+function logout() {
+  setToken('');
+  $('erpApp').classList.add('hidden');
+  $('logoutBtn').classList.add('hidden');
+  $('loginGate').classList.remove('hidden');
+  $('adminPass').value = '';
+}
+
+$('loginForm').addEventListener('submit', function(e) {
+  e.preventDefault();
+  msg('loginMsg', 'Verifying…', true);
+  api('/login', {
+    method: 'POST',
+    body: JSON.stringify({ password: $('adminPass').value })
+  }).then(function(d) {
+    setToken(d.token);
+    msg('loginMsg', '', true);
+    unlockUI();
+  }).catch(function(err) {
+    msg('loginMsg', err.message, false);
+  });
+});
 
 function showTab(tabId, btn) {
   document.querySelectorAll('.tab').forEach(function(x) { x.classList.remove('active'); });
@@ -215,8 +267,7 @@ function refreshRecords() {
 }
 
 health();
-loadStudents();
+if (getToken()) unlockUI();
 </script>
 </body>
 </html>
-
