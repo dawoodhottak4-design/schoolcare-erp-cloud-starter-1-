@@ -2,12 +2,11 @@ try { require('dotenv').config(); } catch (e) {}
 const express = require('express');
 const crypto = require('crypto');
 const https = require('https');
-let fetch; try { fetch = require('node-fetch'); } catch (e) { fetch = global.fetch; }
-
 const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
+let customFetch = global.fetch;
+try { const nf = require('node-fetch'); const agent = new https.Agent({ family: 4, keepAlive: true }); customFetch = (u, o = {}) => nf(u, { ...o, agent }); } catch (e) {}
 
-const ipv4Agent = new https.Agent({ family: 4, keepAlive: true });
 const customFetch = (url, options = {}) => fetch(url, { ...options, agent: ipv4Agent });
 
 const app = express();
