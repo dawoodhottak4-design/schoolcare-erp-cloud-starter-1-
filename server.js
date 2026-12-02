@@ -7,7 +7,7 @@ const { createClient } = require('@supabase/supabase-js');
 let customFetch = global.fetch;
 try { const nf = require('node-fetch'); const agent = new https.Agent({ family: 4, keepAlive: true }); customFetch = (u, o = {}) => nf(u, { ...o, agent }); } catch (e) {}
 
-const customFetch = (url, options = {}) => fetch(url, { ...options, agent: ipv4Agent });
+
 
 const app = express();
 app.use(express.json({limit:'100kb'}));
