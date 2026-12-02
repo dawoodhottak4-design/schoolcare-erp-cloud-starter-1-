@@ -1,26 +1,83 @@
 try { require('dotenv').config(); } catch (e) {}
 const express = require('express');
+const crypto = require('crypto');
 const https = require('https');
+const fetch = require('node-fetch');
 const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
+
+const ipv4Agent = new https.Agent({ family: 4, keepAlive: true });
+const customFetch = (url, options = {}) => fetch(url, { ...options, agent: ipv4Agent });
+
 const app = express();
 app.use(express.json({limit:'100kb'}));
 app.use('/api', (req, res, next) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.set('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Token');
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
 app.use(express.static(path.join(__dirname,'public')));
 const PORT = process.env.PORT || 3000;
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SECRET_KEY;
-const db = supabaseUrl && supabaseKey ? createClient(supabaseUrl,supabaseKey,{auth:{persistSession:false,autoRefreshToken:false}}) : null;
+const ADMIN_PASS = process.env.ERP_ADMIN_PASSWORD || 'Tarnoldara@2026';
+const TOKEN_SECRET = crypto.createHash('sha256').update(ADMIN_PASS + ':csl-erp-v1').digest('hex');
+
+const db = supabaseUrl && supabaseKey ? createClient(supabaseUrl,supabaseKey,{
+  auth:{persistSession:false,autoRefreshToken:false},
+  global:{fetch:customFetch}
+}) : null;
+
 const clean = v => typeof v === 'string' ? v.trim() : v;
 const phoneDigits = raw => String(raw||'').replace(/\D/g,'');
 function normalizePhone(raw){let n=phoneDigits(raw);if(n.startsWith('0'))n='92'+n.slice(1);if(n.startsWith('3')&&n.length===10)n='92'+n;return n;}
 function needDb(req,res,next){if(!db)return res.status(503).json({error:'Database is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY in .env, then restart the server.'});next()}
+function needAuth(req,res,next){
+  const tok = req.headers['x-admin-token'];
+  if (!tok || tok !== TOKEN_SECRET) return res.status(401).json({error:'Unauthorized. Please sign in with Campus Admin Password.'});
+  next();
+}
+
+app.post('/api/login', (req, res) => {
+  const pass = String((req.body && req.body.password) || '');
+  if (pass !== ADMIN_PASS) return res.status(401).json({error:'Incorrect admin password.'});
+  res.json({ token: TOKEN_SECRET });
+});
+
 app.get('/api/health',(req,res)=>res.json({server:true,database:!!db,whatsappConfigured:!!(process.env.WA_ACCESS_TOKEN&&process.env.WA_PHONE_NUMBER_ID&&process.env.WA_TEMPLATE_NAME)}));
-app.get('/api/students',needDb,async(req,res)=>{const {data,error}=await db.from('students').select('id,student_name,admission_number,class_name,parent_id').order('student_name');if(error)return res.status(400).json({error:error.message});res.json({students:data})});
-app.post('/api/students',needDb,async(req,res)=>{
+
+// Public Admission Sync Endpoint (Upgrade 3: Website Form -> Direct Supabase ERP)
+app.post('/api/public-admission', needDb, async (req, res) => {
+  const b = req.body || {};
+  const student_name = clean(b.student_name);
+  const parent_name = clean(b.parent_name);
+  const whatsapp_number = normalizePhone(b.whatsapp_number);
+  const class_name = clean(b.class_name) || 'Website Inquiry';
+  if (!student_name || !parent_name || !/^92\d{10}$/.test(whatsapp_number)) {
+    return res.status(400).json({ error: 'Student name, parent name, and valid Pakistan WhatsApp number (03XXXXXXXXX or 92XXXXXXXXXX) are required.' });
+  }
+  const consent_given = b.consent_given === true;
+  const { data: p, error: pe } = await db.from('parents').insert({ parent_name, whatsapp_number, consent_given }).select().single();
+  if (pe) return res.status(400).json({ error: pe.message });
+  const admNo = 'WEB-' + String(Date.now()).slice(-5);
+  const { data: s, error: se } = await db.from('students').insert({
+    student_name,
+    admission_number: admNo,
+    class_name,
+    parent_id: p.id
+  }).select().single();
+  if (se) {
+    await db.from('parents').delete().eq('id', p.id);
+    return res.status(400).json({ error: se.message });
+  }
+  res.status(201).json({ success: true, admission_number: admNo, student: s });
+});
+
+app.get('/api/students',needDb,needAuth,async(req,res)=>{const {data,error}=await db.from('students').select('id,student_name,admission_number,class_name,parent_id').order('student_name');if(error)return res.status(400).json({error:error.message});res.json({students:data})});
+app.post('/api/students',needDb,needAuth,async(req,res)=>{
  const b=req.body||{};const student_name=clean(b.student_name),parent_name=clean(b.parent_name),whatsapp_number=normalizePhone(b.whatsapp_number);
  if(!student_name||!parent_name||!/^92\d{10}$/.test(whatsapp_number))return res.status(400).json({error:'Student name, parent name, and valid Pakistan WhatsApp number (92XXXXXXXXXX) are required.'});
  if(b.consent_given!==true)return res.status(400).json({error:'Parent/guardian consent is required before WhatsApp notifications can be enabled.'});
@@ -31,7 +88,7 @@ app.post('/api/students',needDb,async(req,res)=>{
  if(se){await db.from('parents').delete().eq('id',p.id);return res.status(400).json({error:se.message})}
  res.status(201).json({student:s,parent:p});
 });
-app.delete('/api/students/:id',needDb,async(req,res)=>{
+app.delete('/api/students/:id',needDb,needAuth,async(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isInteger(id)||id<1)return res.status(400).json({error:'Invalid student ID.'});
  const {data:student}=await db.from('students').select('id,parent_id').eq('id',id).single();
@@ -81,17 +138,17 @@ async function sendWhatsAppTemplate({phone,student,status,date}){
  const {WA_ACCESS_TOKEN,WA_PHONE_NUMBER_ID,WA_TEMPLATE_NAME}=process.env;
  if(!WA_ACCESS_TOKEN||!WA_PHONE_NUMBER_ID||!WA_TEMPLATE_NAME)return {sent:false,status:'Pending',reason:'WhatsApp Cloud API credentials/template are not configured on the server.'};
  const version=process.env.WA_GRAPH_VERSION||'v23.0';
- const language=process.env.WA_TEMPLATE_LANGUAGE||'en';
+ const language=process.env.WA_TEMPLATE_LANGUAGE||'en_US';
  const payload={messaging_product:'whatsapp',to:phone,type:'template',template:{name:WA_TEMPLATE_NAME,language:{code:language},components:[{type:'body',parameters:[{type:'text',text:student},{type:'text',text:status},{type:'text',text:date}]}]}};
  try {
-  const response = await postJson('graph.facebook.com', `/${version}/${WA_PHONE_NUMBER_ID}/messages`, WA_ACCESS_TOKEN, payload);
+  const response = await postJson('://facebook.com', `/${version}/${WA_PHONE_NUMBER_ID}/messages`, WA_ACCESS_TOKEN, payload);
   if(!response.ok) return {sent:false,status:'Failed',reason:response.data?.error?.message||response.raw||'Meta API error'};
   return {sent:true,status:'Sent'};
  } catch (err) {
   return {sent:false,status:'Failed',reason:err.message||'Network error calling Meta API'};
  }
 }
-app.post('/api/attendance',needDb,async(req,res)=>{
+app.post('/api/attendance',needDb,needAuth,async(req,res)=>{
  const b=req.body||{};const studentId=Number(b.student_id);const date=clean(b.attendance_date);const status=clean(b.status);
  if(!Number.isInteger(studentId)||studentId<1||!date||!['Present','Absent','Late'].includes(status))return res.status(400).json({error:'Select a student, valid date, and Present/Absent/Late status.'});
  const {data:student,error:studentErr}=await db.from('students').select('id,student_name,class_name,parents(id,parent_name,whatsapp_number,consent_given)').eq('id',studentId).single();
@@ -103,17 +160,3 @@ app.post('/api/attendance',needDb,async(req,res)=>{
  const result=await sendWhatsAppTemplate({phone:parent.whatsapp_number,student:student.student_name,status,date});
  const noteMessage=`Attendance ${status} for ${student.student_name} on ${date}`;
  await db.from('notifications').insert({attendance_id:att.id,parent_id:parent.id,message:noteMessage,status:result.status,sent_at:result.sent?new Date().toISOString():null});
- res.json({attendance:att,notification:{status:result.status,message:result.sent?'Attendance saved and WhatsApp API accepted the message!':`Attendance saved. WhatsApp ${result.status.toLowerCase()}: ${result.reason||'Not configured'}` }});
-});
-app.get('/api/records',needDb,async(req,res)=>{
- const [s,a,n]=await Promise.all([
- db.from('students').select('id,student_name,admission_number,class_name,parents(parent_name,whatsapp_number)').order('id',{ascending:false}).limit(200),
- db.from('attendance').select('id,attendance_date,status,students(student_name,class_name),notifications(status)').order('id',{ascending:false}).limit(200),
- db.from('notifications').select('attendance_id,status')
- ]);
- if(s.error||a.error)return res.status(400).json({error:s.error?.message||a.error?.message});
- const statusById=new Map((n.data||[]).map(x=>[x.attendance_id,x.status]));
- res.json({students:s.data,attendance:a.data.map(x=>({...x,notification_status:statusById.get(x.id)||'Not sent'}))});
-});
-app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
-app.listen(PORT,()=>console.log(`SchoolCare ERP running at http://localhost:${PORT}`));
