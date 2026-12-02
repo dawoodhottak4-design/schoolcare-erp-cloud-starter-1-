@@ -160,3 +160,20 @@ app.post('/api/attendance',needDb,needAuth,async(req,res)=>{
  const result=await sendWhatsAppTemplate({phone:parent.whatsapp_number,student:student.student_name,status,date});
  const noteMessage=`Attendance ${status} for ${student.student_name} on ${date}`;
  await db.from('notifications').insert({attendance_id:att.id,parent_id:parent.id,message:noteMessage,status:result.status,sent_at:result.sent?new Date().toISOString():null});
+ res.json({attendance:att,notification:{status:result.status,message:result.sent?'Attendance saved and WhatsApp API accepted the message!':`Attendance saved. WhatsApp ${result.status.toLowerCase()}: ${result.reason||'Not configured'}` }});
+});
+app.get('/api/records',needDb,needAuth,async(req,res)=>{
+ const [s,a,n]=await Promise.all([
+ db.from('students').select('id,student_name,admission_number,class_name,parents(parent_name,whatsapp_number)').order('id',{ascending:false}).limit(200),
+ db.from('attendance').select('id,attendance_date,status,students(student_name,class_name),notifications(status)').order('id',{ascending:false}).limit(200),
+ db.from('notifications').select('attendance_id,status')
+ ]);
+ if(s.error||a.error)return res.status(400).json({error:s.error?.message||a.error?.message});
+ const statusById=new Map((n.data||[]).map(x=>[x.attendance_id,x.status]));
+ res.json({students:s.data,attendance:a.data.map(x=>({...x,notification_status:statusById.get(x.id)||'Not sent'}))});
+});
+app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`SchoolCare ERP running at http://localhost:${PORT}`));
+}
+module.exports = app;
