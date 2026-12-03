@@ -11,6 +11,8 @@ try { const nf = require('node-fetch'); const agent = new https.Agent({ family: 
 
 const app = express();
 app.use(express.json({limit:'100kb'}));
+app.use(express.text({limit:'100kb'}));
+
 app.use('/api', (req, res, next) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
