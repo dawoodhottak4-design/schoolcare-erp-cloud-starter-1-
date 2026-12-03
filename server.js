@@ -53,7 +53,8 @@ app.get('/api/health',(req,res)=>res.json({server:true,database:!!db,whatsappCon
 
 // Public Admission Sync Endpoint (Upgrade 3: Website Form -> Direct Supabase ERP)
 app.post('/api/public-admission', needDb, async (req, res) => {
-  const b = req.body || {};
+  const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+
   const student_name = clean(b.student_name);
   const parent_name = clean(b.parent_name);
   const whatsapp_number = normalizePhone(b.whatsapp_number);
