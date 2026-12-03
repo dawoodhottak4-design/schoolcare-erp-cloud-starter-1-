@@ -1,16 +1,7 @@
 {
   "version": 2,
-  "headers": [
-    {
-      "source": "/(.*)",
-      "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Access-Control-Allow-Methods", "value": "GET,POST,DELETE,OPTIONS" },
-        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, X-Admin-Token" }
-      ]
-    }
-  ],
   "rewrites": [
     { "source": "/(.*)", "destination": "/server.js" }
   ]
 }
+
