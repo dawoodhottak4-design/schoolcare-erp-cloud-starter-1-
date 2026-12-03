@@ -65,7 +65,7 @@ app.all('/api/public-admission', needDb, async (req, res) => {
   if (!student_name || !parent_name || !/^92\d{10}$/.test(whatsapp_number)) {
     return res.status(400).json({ error: 'Student name, parent name, and valid Pakistan WhatsApp number (03XXXXXXXXX or 92XXXXXXXXXX) are required.' });
   }
-  const consent_given = b.consent_given === true;
+  const consent_given =  b.consent_given === 'true';
   const { data: p, error: pe } = await db.from('parents').insert({ parent_name, whatsapp_number, consent_given }).select().single();
   if (pe) return res.status(400).json({ error: pe.message });
   const admNo = 'WEB-' + String(Date.now()).slice(-5);
