@@ -52,7 +52,10 @@ app.post('/api/login', (req, res) => {
 app.get('/api/health',(req,res)=>res.json({server:true,database:!!db,whatsappConfigured:!!(process.env.WA_ACCESS_TOKEN&&process.env.WA_PHONE_NUMBER_ID&&process.env.WA_TEMPLATE_NAME)}));
 
 // Public Admission Sync Endpoint (Upgrade 3: Website Form -> Direct Supabase ERP)
-app.post('/api/public-admission', needDb, async (req, res) => {
+app.all('/api/public-admission', needDb, async (req, res) => {
+  const bodyObj = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const b = Object.keys(req.query || {}).length ? req.query : bodyObj;
+
   const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
 
   const student_name = clean(b.student_name);
