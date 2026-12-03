@@ -7,12 +7,9 @@ const { createClient } = require('@supabase/supabase-js');
 let customFetch = global.fetch;
 try { const nf = require('node-fetch'); const agent = new https.Agent({ family: 4, keepAlive: true }); customFetch = (u, o = {}) => nf(u, { ...o, agent }); } catch (e) {}
 
-
-
 const app = express();
 app.use(express.json({limit:'100kb'}));
 app.use(express.text({limit:'100kb'}));
-
 app.use('/api', (req, res, next) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
@@ -36,10 +33,10 @@ const db = supabaseUrl && supabaseKey ? createClient(supabaseUrl,supabaseKey,{
 const clean = v => typeof v === 'string' ? v.trim() : v;
 const phoneDigits = raw => String(raw||'').replace(/\D/g,'');
 function normalizePhone(raw){let n=phoneDigits(raw);if(n.startsWith('0'))n='92'+n.slice(1);if(n.startsWith('3')&&n.length===10)n='92'+n;return n;}
-function needDb(req,res,next){if(!db)return res.status(503).json({error:'Database is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY in .env, then restart the server.'});next()}
+function needDb(req,res,next){if(!db)return res.status(503).json({error:'Database is not configured.'});next()}
 function needAuth(req,res,next){
   const tok = req.headers['x-admin-token'];
-  if (!tok || tok !== TOKEN_SECRET) return res.status(401).json({error:'Unauthorized. Please sign in with Campus Admin Password.'});
+  if (!tok || tok !== TOKEN_SECRET) return res.status(401).json({error:'Unauthorized. Please sign in.'});
   next();
 }
 
@@ -51,13 +48,9 @@ app.post('/api/login', (req, res) => {
 
 app.get('/api/health',(req,res)=>res.json({server:true,database:!!db,whatsappConfigured:!!(process.env.WA_ACCESS_TOKEN&&process.env.WA_PHONE_NUMBER_ID&&process.env.WA_TEMPLATE_NAME)}));
 
-// Public Admission Sync Endpoint (Upgrade 3: Website Form -> Direct Supabase ERP)
 app.all('/api/public-admission', needDb, async (req, res) => {
   const bodyObj = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const b = Object.keys(req.query || {}).length ? req.query : bodyObj;
-
-  const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-
   const student_name = clean(b.student_name);
   const parent_name = clean(b.parent_name);
   const whatsapp_number = normalizePhone(b.whatsapp_number);
@@ -65,7 +58,7 @@ app.all('/api/public-admission', needDb, async (req, res) => {
   if (!student_name || !parent_name || !/^92\d{10}$/.test(whatsapp_number)) {
     return res.status(400).json({ error: 'Student name, parent name, and valid Pakistan WhatsApp number (03XXXXXXXXX or 92XXXXXXXXXX) are required.' });
   }
-  const consent_given =  b.consent_given === 'true';
+  const consent_given = b.consent_given === true || b.consent_given === 'true';
   const { data: p, error: pe } = await db.from('parents').insert({ parent_name, whatsapp_number, consent_given }).select().single();
   if (pe) return res.status(400).json({ error: pe.message });
   const admNo = 'WEB-' + String(Date.now()).slice(-5);
