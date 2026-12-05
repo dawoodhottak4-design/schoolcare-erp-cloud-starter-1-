@@ -238,6 +238,13 @@ $('attendanceForm').addEventListener('submit', function(e) {
   }).catch(function(err) { msg('attendanceMsg', err.message, false); });
 });
 
+function sendAiReport(id, name) {
+  msg('globalMsg', 'Generating AI Progress Report for ' + name + '…', true);
+  api('/ai-progress-report/' + id, { method: 'POST' }).then(function(d) {
+    msg('globalMsg', '🤖 ' + d.message, true);
+  }).catch(function(err) { msg('globalMsg', err.message, false); });
+}
+
 function deleteStudent(id, name) {
   if (!confirm('Delete ' + name + ' and all their attendance records?')) return;
   api('/students/' + id, { method: 'DELETE' }).then(function() {
@@ -251,7 +258,7 @@ function loadRecords() {
   return api('/records').then(function(d) {
     $('studentsRows').innerHTML = d.students.map(function(s) {
       var safeName = escapeHtml(s.student_name).replace(/'/g, "\\'");
-      return '<tr><td>' + escapeHtml(s.student_name) + '</td><td>' + escapeHtml(s.admission_number || '—') + '</td><td>' + escapeHtml(s.class_name || '—') + '</td><td>' + escapeHtml((s.parents && s.parents.parent_name) || '—') + '</td><td>' + escapeHtml((s.parents && s.parents.whatsapp_number) || '—') + '</td><td style="text-align:right"><button type="button" class="btn btn-del" onclick="deleteStudent(' + s.id + ',\'' + safeName + '\')">Delete</button></td></tr>';
+      return '<tr><td>' + escapeHtml(s.student_name) + '</td><td>' + escapeHtml(s.admission_number || '—') + '</td><td>' + escapeHtml(s.class_name || '—') + '</td><td>' + escapeHtml((s.parents && s.parents.parent_name) || '—') + '</td><td>' + escapeHtml((s.parents && s.parents.whatsapp_number) || '—') + '</td><td style="text-align:right"><button type="button" class="btn btn-sec" style="margin-right:6px;background:#2563eb" onclick="sendAiReport(' + s.id + ',\'' + safeName + '\')">AI Report</button><button type="button" class="btn btn-del" onclick="deleteStudent(' + s.id + ',\'' + safeName + '\')">Delete</button></td></tr>';
     }).join('') || '<tr><td colspan="6" style="color:#64748b">No students yet.</td></tr>';
 
     $('attendanceRows').innerHTML = d.attendance.map(function(a) {
@@ -259,6 +266,7 @@ function loadRecords() {
     }).join('') || '<tr><td colspan="5" style="color:#64748b">No attendance yet.</td></tr>';
   }).catch(function(e) { msg('globalMsg', e.message, false); });
 }
+
 
 function refreshRecords() {
   var b = $('refreshBtn');
