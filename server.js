@@ -161,6 +161,28 @@ app.post('/api/attendance',needDb,needAuth,async(req,res)=>{
  await db.from('notifications').insert({attendance_id:att.id,parent_id:parent.id,message:noteMessage,status:result.status,sent_at:result.sent?new Date().toISOString():null});
  res.json({attendance:att,notification:{status:result.status,message:result.sent?'Attendance saved and WhatsApp API accepted the message!':`Attendance saved. WhatsApp ${result.status.toLowerCase()}: ${result.reason||'Not configured'}` }});
 });
+app.post('/api/ai-progress-report/:id', needDb, needAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const { data: student, error } = await db.from('students').select('id,student_name,class_name,parents(id,parent_name,whatsapp_number,consent_given)').eq('id', id).single();
+  if (error || !student) return res.status(404).json({ error: 'Student not found.' });
+  const parent = student.parents;
+  if (!parent || !parent.consent_given) return res.status(400).json({ error: 'Parent consent missing.' });
+  const { data: atts } = await db.from('attendance').select('status').eq('student_id', id);
+  const total = (atts || []).length;
+  const present = (atts || []).filter(a => a.status === 'Present').length;
+  const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+  const summaryStatus = `AI Progress Report (${rate}% Attendance · ${present}/${total} Days Present)`;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const result = await sendWhatsAppTemplate({
+    phone: parent.whatsapp_number,
+    student: student.student_name,
+    status: summaryStatus,
+    date: todayStr
+  });
+  if (!result.sent) return res.status(400).json({ error: result.reason || 'WhatsApp send failed' });
+  res.json({ success: true, message: `AI Progress Report sent to ${parent.parent_name} (${rate}% attendance)!` });
+});
+
 app.get('/api/records',needDb,needAuth,async(req,res)=>{
  const [s,a,n]=await Promise.all([
  db.from('students').select('id,student_name,admission_number,class_name,parents(parent_name,whatsapp_number)').order('id',{ascending:false}).limit(200),
