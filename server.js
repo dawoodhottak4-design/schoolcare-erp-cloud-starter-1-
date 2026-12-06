@@ -161,6 +161,24 @@ app.post('/api/attendance',needDb,needAuth,async(req,res)=>{
  await db.from('notifications').insert({attendance_id:att.id,parent_id:parent.id,message:noteMessage,status:result.status,sent_at:result.sent?new Date().toISOString():null});
  res.json({attendance:att,notification:{status:result.status,message:result.sent?'Attendance saved and WhatsApp API accepted the message!':`Attendance saved. WhatsApp ${result.status.toLowerCase()}: ${result.reason||'Not configured'}` }});
 });
+async function generateGeminiFeedback({ student, className, rate, present, total }) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return `Great consistency (${rate}% attendance). Keep up the strong robotics & AI progress!`;
+  const prompt = `Write a warm, professional 1-sentence school progress remark (max 110 characters, no line breaks) for student "${student}" in class "${className || 'Robotics & AI'}" who attended ${present} out of ${total} days (${rate}%).`;
+  try {
+    const response = await postJson(
+      'googleapis.com',
+      `/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      '',
+      { contents: [{ parts: [{ text: prompt }] }] }
+    );
+    const text = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return text ? text.replace(/[\r\n]+/g, ' ').trim() : `Excellent progress (${rate}% attendance).`;
+  } catch (e) {
+    return `Consistent performance (${rate}% attendance). Keep exploring AI & Robotics!`;
+  }
+}
+
 app.post('/api/ai-progress-report/:id', needDb, needAuth, async (req, res) => {
   const id = Number(req.params.id);
   const { data: student, error } = await db.from('students').select('id,student_name,class_name,parents(id,parent_name,whatsapp_number,consent_given)').eq('id', id).single();
@@ -171,7 +189,14 @@ app.post('/api/ai-progress-report/:id', needDb, needAuth, async (req, res) => {
   const total = (atts || []).length;
   const present = (atts || []).filter(a => a.status === 'Present').length;
   const rate = total > 0 ? Math.round((present / total) * 100) : 100;
-  const summaryStatus = `AI Progress Report (${rate}% Attendance · ${present}/${total} Days Present)`;
+  const aiRemark = await generateGeminiFeedback({
+    student: student.student_name,
+    className: student.class_name,
+    rate,
+    present,
+    total
+  });
+  const summaryStatus = `AI Report (${rate}% Attendance): ${aiRemark}`;
   const todayStr = new Date().toISOString().slice(0, 10);
   const result = await sendWhatsAppTemplate({
     phone: parent.whatsapp_number,
@@ -180,8 +205,9 @@ app.post('/api/ai-progress-report/:id', needDb, needAuth, async (req, res) => {
     date: todayStr
   });
   if (!result.sent) return res.status(400).json({ error: result.reason || 'WhatsApp send failed' });
-  res.json({ success: true, message: `AI Progress Report sent to ${parent.parent_name} (${rate}% attendance)!` });
+  res.json({ success: true, message: `Gemini AI Report sent to ${parent.parent_name}: "${aiRemark}"` });
 });
+
 
 app.get('/api/records',needDb,needAuth,async(req,res)=>{
  const [s,a,n]=await Promise.all([
