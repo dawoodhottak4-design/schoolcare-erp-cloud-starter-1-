@@ -56,7 +56,7 @@ app.all('/api/public-admission', needDb, async (req, res) => {
   const whatsapp_number = normalizePhone(b.whatsapp_number);
   const class_name = clean(b.class_name) || 'Website Inquiry';
   if (!student_name || !parent_name || !/^92\d{10}$/.test(whatsapp_number)) {
-    return res.status(400).json({ error: 'Student name, parent name, and valid Pakistan WhatsApp number (03XXXXXXXXX or 92XXXXXXXXXX) are required.' });
+    return res.status(400).json({ error: 'Student name, parent name, and valid Pakistan WhatsApp number are required.' });
   }
   const consent_given = b.consent_given === true || b.consent_given === 'true';
   const { data: p, error: pe } = await db.from('parents').insert({ parent_name, whatsapp_number, consent_given }).select().single();
@@ -107,17 +107,18 @@ app.delete('/api/students/:id',needDb,needAuth,async(req,res)=>{
 function postJson(hostname, reqPath, token, payload){
  return new Promise((resolve, reject) => {
   const bodyStr = JSON.stringify(payload);
+  const headers = {
+   'Content-Type': 'application/json',
+   'Content-Length': Buffer.byteLength(bodyStr)
+  };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
   const req = https.request({
    hostname,
    path: reqPath,
    method: 'POST',
    family: 4,
    timeout: 12000,
-   headers: {
-    { 'Authorization': `Bearer ${token}` } : {}),
-    'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(bodyStr)
-   }
+   headers
   }, res => {
    let raw = '';
    res.on('data', chunk => raw += chunk);
@@ -127,7 +128,7 @@ function postJson(hostname, reqPath, token, payload){
     resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data: json, raw });
    });
   });
-  req.on('timeout', () => { req.destroy(new Error('Meta API request timed out after 12s')); });
+  req.on('timeout', () => { req.destroy(new Error('API request timed out after 12s')); });
   req.on('error', err => reject(err));
   req.write(bodyStr);
   req.end();
@@ -140,7 +141,7 @@ async function sendWhatsAppTemplate({phone,student,status,date}){
  const language=process.env.WA_TEMPLATE_LANGUAGE||'en_US';
  const payload={messaging_product:'whatsapp',to:phone,type:'template',template:{name:WA_TEMPLATE_NAME,language:{code:language},components:[{type:'body',parameters:[{type:'text',text:student},{type:'text',text:status},{type:'text',text:date}]}]}};
  try {
-  const response = await postJson('graph.facebook.com', `/${version}/${WA_PHONE_NUMBER_ID}/messages`, WA_ACCESS_TOKEN, payload);
+  const response = await postJson('facebook.com', `/${version}/${WA_PHONE_NUMBER_ID}/messages`, WA_ACCESS_TOKEN, payload);
   if(!response.ok) return {sent:false,status:'Failed',reason:response.data?.error?.message||response.raw||'Meta API error'};
   return {sent:true,status:'Sent'};
  } catch (err) {
@@ -178,7 +179,6 @@ async function generateGeminiFeedback({ student, className, rate, present, total
     return `Consistent performance (${rate}% attendance). Keep exploring AI & Robotics!`;
   }
 }
-
 app.post('/api/ai-progress-report/:id', needDb, needAuth, async (req, res) => {
   const id = Number(req.params.id);
   const { data: student, error } = await db.from('students').select('id,student_name,class_name,parents(id,parent_name,whatsapp_number,consent_given)').eq('id', id).single();
@@ -189,26 +189,13 @@ app.post('/api/ai-progress-report/:id', needDb, needAuth, async (req, res) => {
   const total = (atts || []).length;
   const present = (atts || []).filter(a => a.status === 'Present').length;
   const rate = total > 0 ? Math.round((present / total) * 100) : 100;
-  const aiRemark = await generateGeminiFeedback({
-    student: student.student_name,
-    className: student.class_name,
-    rate,
-    present,
-    total
-  });
+  const aiRemark = await generateGeminiFeedback({ student: student.student_name, className: student.class_name, rate, present, total });
   const summaryStatus = `AI Report (${rate}% Attendance): ${aiRemark}`;
   const todayStr = new Date().toISOString().slice(0, 10);
-  const result = await sendWhatsAppTemplate({
-    phone: parent.whatsapp_number,
-    student: student.student_name,
-    status: summaryStatus,
-    date: todayStr
-  });
+  const result = await sendWhatsAppTemplate({ phone: parent.whatsapp_number, student: student.student_name, status: summaryStatus, date: todayStr });
   if (!result.sent) return res.status(400).json({ error: result.reason || 'WhatsApp send failed' });
   res.json({ success: true, message: `Gemini AI Report sent to ${parent.parent_name}: "${aiRemark}"` });
 });
-
-
 app.get('/api/records',needDb,needAuth,async(req,res)=>{
  const [s,a,n]=await Promise.all([
  db.from('students').select('id,student_name,admission_number,class_name,parents(parent_name,whatsapp_number)').order('id',{ascending:false}).limit(200),
