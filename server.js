@@ -167,7 +167,7 @@ async function generateGeminiFeedback({ student, className, rate, present, total
   const prompt = `Write a warm, professional 1-sentence school progress remark (max 110 characters, no line breaks) for student "${student}" in class "${className || 'Robotics & AI'}" who attended ${present} out of ${total} days (${rate}%).`;
   try {
     const response = await postJson(
-      'googleapis.com',
+      'generativelanguage.googleapis.com',
       `/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
       '',
       { contents: [{ parts: [{ text: prompt }] }] }
