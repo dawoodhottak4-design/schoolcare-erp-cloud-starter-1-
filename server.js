@@ -114,7 +114,7 @@ function postJson(hostname, reqPath, token, payload){
    family: 4,
    timeout: 12000,
    headers: {
-    'Authorization': `Bearer ${token}`,
+    { 'Authorization': `Bearer ${token}` } : {}),
     'Content-Type': 'application/json',
     'Content-Length': Buffer.byteLength(bodyStr)
    }
